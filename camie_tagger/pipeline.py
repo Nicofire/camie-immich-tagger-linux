@@ -71,12 +71,6 @@ def run_tagging(
         images = [p for p in images if not state.is_processed(p)]
         log.info("%d images are not in the processed list", len(images))
 
-    # One exiftool call per directory instead of one per image.
-    log.info("Reading existing sidecars...")
-    existing = sidecar.scan_taglists(settings.exiftool, scan_dirs)
-    already_tagged = {path for path, tags in existing.items() if has_camie_tags(tags)}
-    log.info("%d images already carry tags from this tool", len(already_tagged))
-
     if mode == "test":
         images = images[: (limit or TEST_LIMIT)]
     elif limit:
@@ -87,85 +81,93 @@ def run_tagging(
         log.info("Nothing to do.")
         return result
 
-    pending = images if reprocess else [p for p in images if p not in already_tagged]
-    result.skipped = len(images) - len(pending)
+    with sidecar.ExiftoolSession(settings.exiftool) as exiftool:
+        log.info("Reading existing sidecars...")
+        existing = (
+            sidecar.scan_image_taglists(exiftool, images)
+            if mode == "recent" else sidecar.scan_taglists(exiftool, scan_dirs)
+        )
+        already_tagged = {path for path, tags in existing.items() if has_camie_tags(tags)}
+        log.info("%d images already carry tags from this tool", len(already_tagged))
+        pending = images if reprocess else [p for p in images if p not in already_tagged]
+        result.skipped = len(images) - len(pending)
 
-    if not pending:
-        log.info("All selected images are already tagged.")
-        if not dry_run:
-            _rebuild_processed(state, images)
-            state.save_processed()
-        return result
-
-    selection = select_device(settings.device, settings.fail_on_cpu_fallback)
-    _log_selection(selection)
-    tagger = CamieTagger(settings.model_dir, selection)
-    profile = {
-        "model_fingerprint": tagger.fingerprint,
-        "preprocessing_version": PREPROCESSING_VERSION,
-        "thresholds": {"default": threshold, **category_thresholds},
-    }
-
-    started = time.time()
-    processed_now: list[Path] = list(set(images) - set(pending))
-
-    for index, image in enumerate(pending, start=1):
-        try:
-            prediction = tagger.predict(image, threshold, category_thresholds)
-            taglist = build_taglist(prediction)
-            before = set(existing.get(image, []))
-            owned = state.managed_tags(image)
-            new_tags = [tag for tag in taglist if tag not in before]
-            to_remove = (
-                sorted(state.managed_tags(image, source="model").intersection(before).difference(taglist))
-                if allow_tag_removal else []
-            )
-            if dry_run:
-                log.info(
-                    "[dry run] %s -> %d predicted tags, add=%s remove=%s",
-                    image.name, len(taglist), new_tags, to_remove,
-                )
-                result.tagged += 1
-                continue
-
-            if to_remove:
-                outcome = sidecar.update_taglist(settings.exiftool, image, new_tags, to_remove)
-            else:
-                outcome = sidecar.write_taglist(settings.exiftool, image, taglist)
-            if outcome.startswith("ERR:"):
-                result.failed += 1
-                log.error("%s: %s", image, outcome[4:])
-            else:
-                result.tagged += 1
-                processed_now.append(image)
-                state.update_managed_tags(
-                    image, new_tags, sorted(owned.difference(before).union(to_remove)), source="model"
-                )
-                state.mark_processed(image, len(taglist), outcome, profile=profile)
-        except Exception as exc:
-            result.failed += 1
-            log.error("%s: %s", image, exc)
-
-        if index % PROGRESS_EVERY == 0 or index == len(pending):
+        if not pending:
+            log.info("All selected images are already tagged.")
             if not dry_run:
+                _rebuild_processed(state, images)
                 state.save_processed()
-            rate = index / max(time.time() - started, 1e-6)
-            remaining = (len(pending) - index) / rate if rate else 0
-            log.info(
-                "%d/%d tagged=%d failed=%d (%.1f img/s, %.0fs left)",
-                index,
-                len(pending),
-                result.tagged,
-                result.failed,
-                rate,
-                remaining,
-            )
+            return result
 
-    result.elapsed = time.time() - started
+        selection = select_device(settings.device, settings.fail_on_cpu_fallback)
+        _log_selection(selection)
+        tagger = CamieTagger(settings.model_dir, selection)
+        profile = {
+            "model_fingerprint": tagger.fingerprint,
+            "preprocessing_version": PREPROCESSING_VERSION,
+            "thresholds": {"default": threshold, **category_thresholds},
+        }
 
-    if not dry_run:
-        _rebuild_processed(state, processed_now)
-        state.save_processed()
+        started = time.time()
+        processed_now: list[Path] = list(set(images) - set(pending))
+
+        for index, image in enumerate(pending, start=1):
+            try:
+                prediction = tagger.predict(image, threshold, category_thresholds)
+                taglist = build_taglist(prediction)
+                before = set(existing.get(image, []))
+                owned = state.managed_tags(image)
+                new_tags = [tag for tag in taglist if tag not in before]
+                to_remove = (
+                    sorted(state.managed_tags(image, source="model").intersection(before).difference(taglist))
+                    if allow_tag_removal else []
+                )
+                if dry_run:
+                    log.info(
+                        "[dry run] %s -> %d predicted tags, add=%s remove=%s",
+                        image.name, len(taglist), new_tags, to_remove,
+                    )
+                    result.tagged += 1
+                    continue
+
+                if to_remove:
+                    outcome = sidecar.update_taglist(exiftool, image, new_tags, to_remove)
+                else:
+                    outcome = sidecar.write_taglist(exiftool, image, taglist)
+                if outcome.startswith("ERR:"):
+                    result.failed += 1
+                    log.error("%s: %s", image, outcome[4:])
+                else:
+                    result.tagged += 1
+                    processed_now.append(image)
+                    state.update_managed_tags(
+                        image, new_tags, sorted(owned.difference(before).union(to_remove)), source="model"
+                    )
+                    state.mark_processed(image, len(taglist), outcome, profile=profile)
+            except Exception as exc:
+                result.failed += 1
+                log.error("%s: %s", image, exc)
+
+            if index % PROGRESS_EVERY == 0 or index == len(pending):
+                if not dry_run:
+                    state.save_processed()
+                rate = index / max(time.time() - started, 1e-6)
+                remaining = (len(pending) - index) / rate if rate else 0
+                log.info(
+                    "%d/%d tagged=%d failed=%d (%.1f img/s, %.0fs left)",
+                    index,
+                    len(pending),
+                    result.tagged,
+                    result.failed,
+                    rate,
+                    remaining,
+                )
+
+        result.elapsed = time.time() - started
+
+        if not dry_run:
+            _rebuild_processed(state, processed_now)
+            state.save_processed()
 
     log.info("Done: %s", result.summary())
     return result

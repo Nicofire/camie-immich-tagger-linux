@@ -147,3 +147,37 @@ def test_provenance_only_record_becomes_processed_when_existing_tags_are_skipped
 def test_invalid_image_limit_is_rejected(settings, state, limit):
     with pytest.raises(ConfigError):
         run_tagging(settings, state, mode="all", limit=limit)
+
+
+def test_recent_scan_only_checks_unprocessed_selected_images(settings, state, tagging):
+    images = [settings.scan_dirs[0] / f"{name}.jpg" for name in ("a_old", "b_new", "c_new")]
+    for image in images:
+        image.touch()
+    state.mark_processed(images[0], 1, "+1")
+    tagging.sidecars[images[0]] = ["character/old"]
+    tagging.sidecars[images[1]] = ["manual/tag"]
+
+    run_tagging(settings, state, mode="recent", limit=1)
+
+    assert tagging.scans == [[images[1]]]
+    assert tagging.calls == [images[1]]
+    assert tagging.sidecars[images[0]] == ["character/old"]
+    assert tagging.sidecars[images[1]] == ["manual/tag", "character/new"]
+
+
+def test_recent_run_with_no_candidates_does_not_scan_or_load_model(
+    settings, state, tagging, monkeypatch
+):
+    from camie_tagger import pipeline
+
+    image = settings.scan_dirs[0] / "old.jpg"
+    image.touch()
+    state.mark_processed(image, 1, "+1")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("An empty recent run must not start ExifTool or inference")
+
+    monkeypatch.setattr(pipeline.sidecar, "scan_taglists", unexpected)
+    monkeypatch.setattr(pipeline.sidecar, "scan_image_taglists", unexpected)
+    monkeypatch.setattr(pipeline, "CamieTagger", unexpected)
+    assert run_tagging(settings, state).total == 0

@@ -73,10 +73,14 @@ def configure_session(tagger, logits):
 
 
 @pytest.mark.parametrize("logits", [[[0]], [[0, 0, 0]], [[np.nan, 0]], [[np.inf, 0]]])
-def test_predict_rejects_invalid_model_outputs(tagger, logits):
+@pytest.mark.parametrize("preprocessed", [False, True])
+def test_predict_rejects_invalid_model_outputs(tagger, logits, preprocessed):
     configure_session(tagger, logits)
     with pytest.raises(ModelError):
-        tagger.predict(None, threshold=1)
+        if preprocessed:
+            tagger.predict_tensor(np.zeros((1, 3, 512, 512), dtype=np.float32), threshold=1)
+        else:
+            tagger.predict(None, threshold=1)
 
 
 def test_predict_uses_inclusive_threshold(tagger):
@@ -89,6 +93,19 @@ def test_category_threshold_can_be_lower_than_global_threshold(tagger):
     assert tagger.predict(None, threshold=0.8, category_thresholds={"character": 0.4}) == {
         "character": [("alice", 0.5)]
     }
+
+
+def test_preprocessed_prediction_matches_predict_without_reopening_image(tagger):
+    configure_session(tagger, [[0, 0]])
+    expected = tagger.predict(None, threshold=0.8, category_thresholds={"character": 0.4})
+
+    def unexpected(path):
+        pytest.fail("A prepared tensor must not cause another image read")
+
+    tagger.preprocess = unexpected
+    assert tagger.predict_tensor(
+        np.zeros((1, 3, 512, 512), dtype=np.float32), 0.8, {"character": 0.4}
+    ) == expected
 
 
 def test_model_fingerprint_includes_metadata_and_is_cached(tmp_path, tagger):

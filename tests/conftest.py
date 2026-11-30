@@ -64,6 +64,12 @@ def tagging(monkeypatch):
         def __init__(self, *args):
             pass
 
+        def preprocess(self, image):
+            return image
+
+        def predict_tensor(self, image, threshold=0.5, category_thresholds=None):
+            return self.predict(image, threshold, category_thresholds)
+
         def predict(self, image, threshold=0.5, category_thresholds=None):
             context.calls.append(image)
             return context.prediction

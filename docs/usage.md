@@ -79,6 +79,16 @@ Local tagging reuses one ExifTool process for its scan, sidecar updates and
 post-write verification. It starts only when needed and closes when the run ends;
 it is not a background service. Other commands retain their one-shot calls.
 
+Tagging overlaps preparation of the next image and the previous image's sidecar
+write/verification with the current image's inference. There is one preparation
+worker and one sidecar worker; model inference remains serial, with unchanged
+preprocessing and thresholds. Only the current and next prepared image and one
+sidecar job are retained, rather than queuing the entire library. Processing state
+and progress are updated in image order after successful write/verification.
+Worker failures are logged and affected images remain retryable. Active workers
+finish before the run returns and the ExifTool process closes. Dry runs prepare
+and predict images but submit no sidecar writes.
+
 ```bash
 camie-tagger run --mode test --limit 5 --dry-run
 camie-tagger run --mode all --immich-scan

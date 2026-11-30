@@ -143,7 +143,17 @@ class CamieTagger:
     ) -> dict[str, list[tuple[str, float]]]:
         threshold = validate_threshold(threshold)
         category_thresholds = validate_category_thresholds(category_thresholds or {})
-        tensor = self.preprocess(image_path)
+        return self.predict_tensor(self.preprocess(image_path), threshold, category_thresholds)
+
+    def predict_tensor(
+        self,
+        tensor: np.ndarray,
+        threshold: float = 0.5,
+        category_thresholds: dict[str, float] | None = None,
+    ) -> dict[str, list[tuple[str, float]]]:
+        """Predict from a tensor returned by preprocess, without reading the image again."""
+        threshold = validate_threshold(threshold)
+        category_thresholds = validate_category_thresholds(category_thresholds or {})
         logits = np.asarray(self.session.run([OUTPUT_NAME], {self.input_name: tensor})[0])
         expected_shape = (1, len(self.idx_to_tag))
         if logits.shape != expected_shape:

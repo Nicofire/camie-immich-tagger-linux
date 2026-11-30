@@ -155,6 +155,16 @@ Tier 0 scheduling, permissions, logs and cleanup precautions.
 
 ## Credits and licensing
 
+This project builds on the original
+[PlanetMeow/camie-immich-tagger](https://github.com/PlanetMeow/camie-immich-tagger)
+by **PlanetMeow**, which is [MIT-licensed](https://github.com/PlanetMeow/camie-immich-tagger/blob/main/LICENSE).
+Thank you for the original Camie-to-Immich sidecar workflow and the foundation for
+this project.
+
+The workflow has been reimplemented and reorganized for Linux, with a redesigned
+package structure, installer, unified CLI and processing pipeline. This project
+is maintained as a separate repository, not a GitHub fork of the original.
+
 Project code is declared **MIT** in the [package metadata](pyproject.toml).
 The separately downloaded [Camie v2 model](https://huggingface.co/Camais03/camie-tagger-v2)
 by **Camais03** is licensed **GPL-3.0** and was trained on

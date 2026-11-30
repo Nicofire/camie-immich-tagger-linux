@@ -55,6 +55,7 @@ def tagging(monkeypatch):
         prediction={"character": [("new", 0.9)]},
         calls=[],
         fail_on=set(),
+        scans=[],
     )
 
     class FakeTagger:
@@ -62,6 +63,12 @@ def tagging(monkeypatch):
 
         def __init__(self, *args):
             pass
+
+        def preprocess(self, image):
+            return image
+
+        def predict_tensor(self, image, threshold=0.5, category_thresholds=None):
+            return self.predict(image, threshold, category_thresholds)
 
         def predict(self, image, threshold=0.5, category_thresholds=None):
             context.calls.append(image)
@@ -79,6 +86,14 @@ def tagging(monkeypatch):
     monkeypatch.setattr(pipeline, "CamieTagger", FakeTagger)
     monkeypatch.setattr(
         pipeline, "select_device", lambda *args: DeviceSelection(providers=["CPUExecutionProvider"])
+    )
+    monkeypatch.setattr(
+        pipeline.sidecar,
+        "scan_image_taglists",
+        lambda binary, images: (
+            context.scans.append(list(images))
+            or {image: context.sidecars[image] for image in images if image in context.sidecars}
+        ),
     )
     monkeypatch.setattr(
         pipeline.sidecar,

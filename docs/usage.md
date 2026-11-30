@@ -62,6 +62,8 @@ bytes are not changed.
 
 - **`recent` (default):** uses the stored processed paths. It is not a date or
   file-content filter; editing an image at the same path does not retrigger tagging.
+  Only existing sidecars for the selected unprocessed paths are read. With no
+  candidates, neither ExifTool nor the model is started.
 - **`all`:** considers every discovered path, but still skips images with existing
   tool-namespace tags unless `--reprocess` is supplied.
 - **`test`:** selects up to 20 paths by default. It **writes sidecars** unless you
@@ -72,6 +74,20 @@ Limits apply before the already-tagged filter, so `--limit 20` need not produce
 state; combined `--tier0` and `--immich-scan` are suppressed in a local dry run.
 On a combined run, `--limit` limits local tagging, not the later Tier 0 searches.
 For independent limits, invoke the stages separately.
+
+Local tagging reuses one ExifTool process for its scan, sidecar updates and
+post-write verification. It starts only when needed and closes when the run ends;
+it is not a background service. Other commands retain their one-shot calls.
+
+Tagging overlaps preparation of the next image and the previous image's sidecar
+write/verification with the current image's inference. There is one preparation
+worker and one sidecar worker; model inference remains serial, with unchanged
+preprocessing and thresholds. Only the current and next prepared image and one
+sidecar job are retained, rather than queuing the entire library. Processing state
+and progress are updated in image order after successful write/verification.
+Worker failures are logged and affected images remain retryable. Active workers
+finish before the run returns and the ExifTool process closes. Dry runs prepare
+and predict images but submit no sidecar writes.
 
 ```bash
 camie-tagger run --mode test --limit 5 --dry-run

@@ -19,6 +19,10 @@ network requests and do not require ONNX Runtime, model weights, a GPU, API keys
 or a running Immich instance. Installer tests exercise command registration in
 temporary paths rather than performing a system installation.
 
+Package builds require setuptools 77 or newer for SPDX license expressions.
+The installer and development commands intentionally use editable installations;
+setuptools' editable-install warning is informational, not an installation failure.
+
 Coverage with branch reporting:
 
 ```bash
